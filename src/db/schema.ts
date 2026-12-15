@@ -18,11 +18,13 @@ export const messageStatusEnum = pgEnum("message_status", [
 // Better Auth: user table + BaatCheet profile fields
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
-  name: text("name").notNull(),
+  name: text("name").notNull(), // full name
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
+  isVerified: boolean("is_verified").notNull().default(false),
   image: text("image"),
   username: text("username").notNull().unique(),
+  displayUsername: text("display_username"),
   bio: text("bio").default("Hey there! I am using BaatCheet."),
   avatarUrl: text("avatar_url"),
   isOnline: boolean("is_online").notNull().default(false),

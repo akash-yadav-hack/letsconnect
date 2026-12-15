@@ -83,3 +83,25 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE() {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    await db.delete(user).where(eq(user.id, session.user.id));
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("DELETE /api/profile error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete account" },
+      { status: 500 }
+    );
+  }
+}
