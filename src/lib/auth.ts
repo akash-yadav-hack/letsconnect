@@ -11,9 +11,8 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
-    async sendResetPassword({ user, url }) {
-      // In production, integrate Resend or Nodemailer here
-      console.log(`[BaatCheet] Password reset link for ${user.email}: ${url}`);
+    async sendResetPassword() {
+      // Handled via /api/auth/forgot-password/* OTP flow
     },
   },
   user: {

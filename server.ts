@@ -1,10 +1,10 @@
 import { createServer } from "node:http";
 import next from "next";
 import { Server } from "socket.io";
-import { eq, and, ne } from "drizzle-orm";
+import { eq, and, ne, or } from "drizzle-orm";
 import { auth } from "./src/lib/auth";
 import { db } from "./src/db";
-import { user, conversations, messages } from "./src/db/schema";
+import { blockedUsers, user, conversations, messages } from "./src/db/schema";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "localhost";
@@ -20,11 +20,19 @@ app.prepare().then(() => {
   const httpServer = createServer(handler);
 
   const io = new Server(httpServer, {
+    pingInterval: 10000,
+    pingTimeout: 5000,
     cors: {
       origin: process.env.BETTER_AUTH_URL || `http://${hostname}:${port}`,
       credentials: true,
     },
   });
+
+  // Reset stale online statuses on server boot
+  db.update(user)
+    .set({ isOnline: false })
+    .then(() => console.log("> Reset stale online statuses"))
+    .catch((err) => console.error("Failed to reset online statuses:", err));
 
   // Verify Better Auth session on Socket.IO handshake
   io.use(async (socket, nextErr) => {
@@ -71,7 +79,29 @@ app.prepare().then(() => {
         .set({ isOnline: true, lastSeen: new Date() })
         .where(eq(user.id, userId));
 
-      io.emit("user:online", { userId, isOnline: true });
+      const blockRows = await db
+        .select({
+          blockerId: blockedUsers.blockerId,
+          blockedId: blockedUsers.blockedId,
+        })
+        .from(blockedUsers)
+        .where(
+          or(
+            eq(blockedUsers.blockerId, userId),
+            eq(blockedUsers.blockedId, userId)
+          )
+        );
+
+      const blockedSet = new Set<string>();
+      for (const b of blockRows) {
+        blockedSet.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+      }
+
+      for (const otherId of onlineUsers.keys()) {
+        if (otherId !== userId && !blockedSet.has(otherId)) {
+          io.to(`user:${otherId}`).emit("user:online", { userId, isOnline: true });
+        }
+      }
     }
 
     // Join a specific 1-to-1 conversation room
@@ -100,7 +130,39 @@ app.prepare().then(() => {
             return;
           }
 
-          const recipientOnline = onlineUsers.has(recipientId);
+          let isBlockedByRecipient = false;
+          if (recipientId) {
+            const [blockedByMe] = await db
+              .select({ id: blockedUsers.id })
+              .from(blockedUsers)
+              .where(
+                and(
+                  eq(blockedUsers.blockerId, userId),
+                  eq(blockedUsers.blockedId, recipientId)
+                )
+              )
+              .limit(1);
+
+            if (blockedByMe) {
+              callback?.({ ok: false, error: "Unblock this user to send a message." });
+              return;
+            }
+
+            const [blockedByThem] = await db
+              .select({ id: blockedUsers.id })
+              .from(blockedUsers)
+              .where(
+                and(
+                  eq(blockedUsers.blockerId, recipientId),
+                  eq(blockedUsers.blockedId, userId)
+                )
+              )
+              .limit(1);
+
+            isBlockedByRecipient = Boolean(blockedByThem);
+          }
+
+          const recipientOnline = !isBlockedByRecipient && onlineUsers.has(recipientId);
           const initialStatus = recipientOnline ? "delivered" : "sent";
 
           const [created] = await db
@@ -113,6 +175,13 @@ app.prepare().then(() => {
               status: initialStatus,
             })
             .returning();
+
+          if (isBlockedByRecipient) {
+            // WhatsApp behavior: sender sees single-tick "sent", recipient never receives it
+            socket.emit("message:receive", created);
+            callback?.({ ok: true, message: created });
+            return;
+          }
 
           await db
             .update(conversations)

@@ -122,3 +122,21 @@ export const messages = pgTable(
     ),
   ]
 );
+
+// Blocked Users
+export const blockedUsers = pgTable(
+  "blocked_users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("blocked_users_pair_idx").on(table.blockerId, table.blockedId),
+  ]
+);

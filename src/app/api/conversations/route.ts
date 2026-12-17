@@ -4,7 +4,7 @@ import { eq, or, and, desc, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { conversations, messages, user } from "@/db/schema";
+import { blockedUsers, conversations, messages, user } from "@/db/schema";
 
 const createConvSchema = z.object({
   participantId: z.string().min(1),
@@ -70,10 +70,32 @@ export async function GET() {
             )
           );
 
+        const [blockRow] = await db
+          .select({ id: blockedUsers.id })
+          .from(blockedUsers)
+          .where(
+            or(
+              and(
+                eq(blockedUsers.blockerId, me),
+                eq(blockedUsers.blockedId, otherId)
+              ),
+              and(
+                eq(blockedUsers.blockerId, otherId),
+                eq(blockedUsers.blockedId, me)
+              )
+            )
+          )
+          .limit(1);
+
+        const safeOtherUser =
+          otherUser && blockRow
+            ? { ...otherUser, avatarUrl: null, isOnline: false, lastSeen: null }
+            : otherUser;
+
         return {
           id: c.id,
           updatedAt: c.updatedAt,
-          otherUser,
+          otherUser: safeOtherUser,
           lastMessage,
           unreadCount: unreadRow?.count ?? 0,
         };

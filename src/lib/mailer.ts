@@ -19,11 +19,6 @@ export async function sendOtpEmail({
       ? `Your BaatCheet signup verification code is: ${otp}. It expires in 10 minutes.`
       : `Your BaatCheet password reset code is: ${otp}. It expires in 10 minutes.`;
 
-  // Always log in development as a fallback for local testing.
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[BaatCheet][DEV][${purpose}] OTP for ${to}: ${otp}`);
-  }
-
   if (!process.env.SMTP_HOST) {
     try {
       process.loadEnvFile(".env");

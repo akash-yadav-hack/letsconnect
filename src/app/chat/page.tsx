@@ -17,9 +17,15 @@ import {
   ArrowLeft,
   MessageSquare,
   X,
+  Info,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
+import { useSession } from "@/lib/auth-client";
 import { ProtectedRoute } from "@/components/route-guards";
+import { SettingsDrawer } from "@/components/settings-drawer";
+import { ContactInfoDrawer } from "@/components/contact-info-drawer";
+import { ChatWallpaper } from "@/components/chat-wallpaper";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { useChatStore, ChatMessage, ChatUser } from "@/store/chat-store";
 
 function formatDateLabel(dateInput: string | Date) {
@@ -35,7 +41,8 @@ function formatDateLabel(dateInput: string | Date) {
 
 function ChatDashboardContent() {
   const { user: currentUser } = useAuth();
-  const currentUserId = currentUser?.id;
+  const { data: session } = useSession();
+  const currentUserId = currentUser?.id || session?.user?.id;
 
   const {
     conversations,
@@ -63,6 +70,9 @@ function ChatDashboardContent() {
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [text, setText] = useState("");
   const [showEmoji, setShowEmoji] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showContactInfo, setShowContactInfo] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -329,6 +339,25 @@ function ChatDashboardContent() {
     });
   }
 
+  async function handleClearChat() {
+    if (!activeConv) return;
+    setShowClearConfirm(false);
+
+    const res = await fetch(`/api/conversations/${activeConv.id}/messages`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    if (res.ok) {
+      setMessages(activeConv.id, []);
+      setConversations(
+        conversations.map((c) =>
+          c.id === activeConv.id ? { ...c, lastMessage: null, unreadCount: 0 } : c
+        )
+      );
+    }
+  }
+
   function handleEmojiClick(emojiData: EmojiClickData) {
     setText((prev) => prev + emojiData.emoji);
   }
@@ -340,56 +369,50 @@ function ChatDashboardContent() {
   );
 
   return (
-    <div className="h-screen flex bg-[#0B0B0E] text-white overflow-hidden">
-      {/* Left Sidebar */}
+    <div className="h-screen flex bg-[#F4F5F7] dark:bg-[#0B0B0E] text-zinc-900 dark:text-white overflow-hidden transition-colors duration-200">
+      {/* Left Sidebar or Settings Drawer */}
+      {showSettings ? (
+        <SettingsDrawer onClose={() => setShowSettings(false)} />
+      ) : (
       <aside
-        className={`w-full md:w-[310px] shrink-0 bg-[#121215] border-r border-white/[0.06] flex flex-col ${
+        className={`w-full md:w-[310px] shrink-0 bg-white dark:bg-[#121215] border-r border-zinc-200 dark:border-white/[0.06] flex flex-col ${
           activeConversationId ? "hidden md:flex" : "flex"
         }`}
       >
         {/* Sidebar Top Bar */}
-        <div className="h-14 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+        <div className="h-14 px-4 border-b border-zinc-200 dark:border-white/[0.06] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <Image src="/logo.png" alt="BaatCheet" width={28} height={28} />
             <span className="font-bold text-base tracking-tight">
-              <span className="text-white">Baat</span>
+              <span className="text-zinc-900 dark:text-white">Baat</span>
               <span className="text-[#FF5A5F]">Cheet</span>
             </span>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-xs text-zinc-400">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isConnected
-                    ? "bg-emerald-500 animate-pulse"
-                    : "bg-amber-500"
-                }`}
-              />
-              {isConnected ? "Live" : "Reconnecting"}
-            </span>
-            <Link
-              href="/settings"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition"
-              aria-label="Settings"
-            >
-              <Settings className="h-4 w-4" />
-            </Link>
-          </div>
+          <span className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isConnected
+                  ? "bg-emerald-500 animate-pulse"
+                  : "bg-amber-500"
+              }`}
+            />
+            {isConnected ? "Live" : "Reconnecting"}
+          </span>
         </div>
 
         {/* Search Input */}
-        <div className="p-3 border-b border-white/[0.06]">
+        <div className="p-3 border-b border-zinc-200 dark:border-white/[0.06]">
           <div className="relative flex items-center">
-            <Search className="h-3.5 w-3.5 absolute left-3 text-[#8E8E93]" />
+            <Search className="h-3.5 w-3.5 absolute left-3 text-zinc-400 dark:text-[#8E8E93]" />
             <input
               ref={searchInputRef}
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats or people..."
-              className="w-full h-9 rounded-lg bg-[#1A1A1F] border border-white/[0.05] focus:border-white/20 pl-8 pr-8 text-sm text-white placeholder:text-[#8E8E93] focus:outline-none transition"
+              className="w-full h-9 rounded-lg bg-zinc-100 dark:bg-[#1A1A1F] border border-zinc-200 dark:border-white/[0.05] focus:border-zinc-400 dark:focus:border-white/20 pl-8 pr-8 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8E8E93] focus:outline-none transition"
             />
-            <kbd className="absolute right-2.5 px-1.5 py-0.5 text-[10px] font-mono text-[#8E8E93] bg-white/[0.05] rounded border border-white/[0.06]">
+            <kbd className="absolute right-2.5 px-1.5 py-0.5 text-[10px] font-mono text-zinc-500 dark:text-[#8E8E93] bg-white dark:bg-white/[0.05] rounded border border-zinc-200 dark:border-white/[0.06]">
               /
             </kbd>
           </div>
@@ -458,8 +481,8 @@ function ChatDashboardContent() {
                     onClick={() => setActiveConversationId(c.id)}
                     className={`relative w-[calc(100%-16px)] mx-2 px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition ${
                       isActive
-                        ? "bg-white/[0.06]"
-                        : "hover:bg-white/[0.03]"
+                        ? "bg-slate-100 dark:bg-white/[0.06]"
+                        : "hover:bg-slate-100/70 dark:hover:bg-white/[0.03]"
                     }`}
                   >
                     {isActive && (
@@ -483,7 +506,7 @@ function ChatDashboardContent() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-white truncate">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
                           {c.otherUser?.name}
                         </p>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -517,9 +540,9 @@ function ChatDashboardContent() {
 
         {/* Bottom Profile Strip */}
         {currentUser && (
-          <div className="p-3 border-t border-white/[0.06] flex items-center justify-between gap-2 bg-[#121215]">
+          <div className="p-3 border-t border-zinc-200 dark:border-white/[0.06] flex items-center justify-between gap-2 bg-white dark:bg-[#121215]">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-8 w-8 rounded-full bg-[#1C1C21] border border-white/[0.06] flex items-center justify-center text-xs font-semibold text-zinc-200 overflow-hidden shrink-0">
+              <div className="h-8 w-8 rounded-full bg-zinc-100 dark:bg-[#1C1C21] border border-zinc-200 dark:border-white/[0.06] flex items-center justify-center text-xs font-semibold text-zinc-700 dark:text-zinc-200 overflow-hidden shrink-0">
                 {currentUser.avatarUrl ? (
                   <img
                     src={currentUser.avatarUrl}
@@ -531,38 +554,36 @@ function ChatDashboardContent() {
                 )}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white truncate">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
                   {currentUser.name}
                 </p>
-                <p className="text-[11px] text-[#8E8E93] truncate">
+                <p className="text-[11px] text-zinc-500 dark:text-[#8E8E93] truncate">
                   @{currentUser.username}
                 </p>
               </div>
             </div>
-            <Link
-              href="/settings"
-              className="p-1.5 rounded-lg text-[#8E8E93] hover:text-white hover:bg-white/[0.06] transition shrink-0"
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className="p-1.5 rounded-lg text-zinc-500 dark:text-[#8E8E93] hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition shrink-0"
               title="Profile Settings"
             >
               <Settings className="h-4 w-4" />
-            </Link>
+            </button>
           </div>
         )}
       </aside>
+      )}
 
       {/* Main Chat Canvas */}
       <main
-        className={`flex-1 flex flex-col bg-[#0B0B0E] ${
+        className={`relative overflow-hidden flex-1 flex flex-col ${
           activeConversationId ? "flex" : "hidden md:flex"
         }`}
-        style={{
-          backgroundImage:
-            "radial-gradient(rgba(255,255,255,0.03) 1px, transparent 1px)",
-          backgroundSize: "22px 22px",
-        }}
       >
+        <ChatWallpaper />
         {!activeConv ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+          <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 text-center">
             <div className="h-12 w-12 rounded-2xl bg-[#18181D] border border-white/[0.06] flex items-center justify-center text-[#8E8E93] mb-4">
               <MessageSquare className="h-5 w-5" />
             </div>
@@ -576,46 +597,75 @@ function ChatDashboardContent() {
         ) : (
           <>
             {/* Frosted Glass Chat Header */}
-            <header className="h-14 px-4 border-b border-white/[0.06] bg-[#121215]/85 backdrop-blur-md flex items-center gap-3 shrink-0">
-              <button
-                onClick={() => setActiveConversationId(null)}
-                className="md:hidden p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                aria-label="Back"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-              <div className="relative h-9 w-9 rounded-full bg-[#1C1C21] border border-white/[0.06] flex items-center justify-center text-sm font-semibold text-zinc-200 overflow-hidden">
-                {activeConv.otherUser?.avatarUrl ? (
-                  <img
-                    src={activeConv.otherUser.avatarUrl}
-                    alt={activeConv.otherUser.name}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  activeConv.otherUser?.name?.charAt(0).toUpperCase()
-                )}
+            <header className="relative z-10 h-14 px-4 border-b border-zinc-200 dark:border-white/[0.06] bg-white/80 dark:bg-[#121215]/80 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  onClick={() => setActiveConversationId(null)}
+                  className="md:hidden p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                  aria-label="Back"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowContactInfo((v) => !v)}
+                  className="flex items-center gap-3 min-w-0 text-left hover:opacity-90 transition"
+                >
+                  <div className="relative h-9 w-9 rounded-full bg-[#1C1C21] border border-white/[0.06] flex items-center justify-center text-sm font-semibold text-zinc-200 overflow-hidden shrink-0">
+                    {activeConv.otherUser?.avatarUrl ? (
+                      <img
+                        src={activeConv.otherUser.avatarUrl}
+                        alt={activeConv.otherUser.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      activeConv.otherUser?.name?.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 leading-tight truncate">
+                      {activeConv.otherUser?.name}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      {typingUsers[activeConv.id]
+                        ? "Typing..."
+                        : activeConv.otherUser?.isOnline
+                        ? "Online"
+                        : `Last seen ${new Date(
+                            activeConv.otherUser?.lastSeen
+                          ).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`}
+                    </p>
+                  </div>
+                </button>
               </div>
-              <div>
-                <h2 className="text-sm font-semibold text-white leading-tight">
-                  {activeConv.otherUser?.name}
-                </h2>
-                <p className="text-[11px] text-[#8E8E93]">
-                  {typingUsers[activeConv.id]
-                    ? "Typing..."
-                    : activeConv.otherUser?.isOnline
-                    ? "Online"
-                    : `Last seen ${new Date(
-                        activeConv.otherUser?.lastSeen
-                      ).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`}
-                </p>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowContactInfo((v) => !v)}
+                  title="Contact Info"
+                  className="p-2 rounded-lg text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                  aria-label="Contact Info"
+                >
+                  <Info className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowClearConfirm(true)}
+                  title="Clear Chat"
+                  className="p-2 rounded-lg text-slate-600 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                  aria-label="Clear Chat"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
               </div>
             </header>
 
             {/* Message Feed */}
-            <div className="flex-1 overflow-y-auto px-4 py-4">
+            <div className="relative z-10 flex-1 overflow-y-auto px-4 py-4">
               {loadingMsgs ? (
                 <div className="space-y-3 max-w-3xl mx-auto">
                   {[1, 2, 3].map((i) => (
@@ -630,15 +680,31 @@ function ChatDashboardContent() {
               ) : (
                 <div className="max-w-3xl mx-auto flex flex-col">
                   {activeMessages.length > 0 && (
-                    <div className="flex justify-center my-3">
-                      <span className="bg-[#18181D] text-zinc-400 text-[11px] px-3 py-1 rounded-full border border-white/[0.05]">
+                    <div className="flex justify-center my-3 relative z-10">
+                      <span className="bg-white/90 backdrop-blur-sm text-slate-600 border border-slate-200 dark:bg-[#18181D]/90 dark:text-zinc-300 dark:border-white/[0.08] text-[11px] px-3 py-1 rounded-full">
                         {formatDateLabel(activeMessages[0].createdAt)}
                       </span>
                     </div>
                   )}
 
                   {activeMessages.map((msg, idx) => {
-                    const isMine = msg.senderId === currentUserId;
+                    const msgAny = msg as unknown as {
+                      senderId?: string | { _id?: string; id?: string };
+                      sender?: { _id?: string; id?: string } | string;
+                    };
+                    const userAny = currentUser as unknown as { _id?: string; id?: string } | null;
+                    const rawSender =
+                      (typeof msgAny.senderId === "object"
+                        ? msgAny.senderId?._id || msgAny.senderId?.id
+                        : msgAny.senderId) ||
+                      (typeof msgAny.sender === "object"
+                        ? msgAny.sender?._id || msgAny.sender?.id
+                        : msgAny.sender) ||
+                      "";
+                    const myId = String(
+                      userAny?._id || userAny?.id || session?.user?.id || ""
+                    );
+                    const isMine = Boolean(myId && String(rawSender) === myId);
                     const prev = activeMessages[idx - 1];
                     const next = activeMessages[idx + 1];
 
@@ -702,10 +768,10 @@ function ChatDashboardContent() {
                         )}
 
                         <div
-                          className={`max-w-[65%] px-3.5 py-2 text-[14.5px] leading-relaxed ${radiusClass} ${
+                          className={`max-w-[65%] px-3.5 py-2 text-[14.5px] leading-relaxed relative z-10 ${radiusClass} ${
                             isMine
-                              ? "bg-[#2A2E45] text-white border border-indigo-300/10"
-                              : "bg-[#1C1C21] text-zinc-100 border border-white/[0.04]"
+                              ? "bg-[#4F46E5] text-white shadow-xs dark:bg-[#2F3452]/90 dark:backdrop-blur-md dark:border dark:border-indigo-300/20 dark:shadow-sm"
+                              : "bg-white/95 backdrop-blur-sm text-slate-900 border border-slate-200/80 shadow-xs dark:bg-[#1C1C21]/90 dark:backdrop-blur-md dark:text-zinc-100 dark:border-white/[0.08] dark:shadow-sm"
                           }`}
                         >
                           {repliedMsg && (
@@ -749,16 +815,25 @@ function ChatDashboardContent() {
                       </div>
                     );
                   })}
+                  {typingUsers[activeConv.id] && (
+                    <div className="flex items-center justify-start mt-3">
+                      <div className="bg-[#1C1C21] border border-white/[0.04] rounded-2xl rounded-bl-[4px] px-4 py-2.5 flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-bounce [animation-delay:-0.3s]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-bounce [animation-delay:-0.15s]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-bounce" />
+                      </div>
+                    </div>
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
               )}
             </div>
 
             {/* Centered Floating Message Composer */}
-            <div className="px-4 pb-4 pt-2 bg-[#121215]/85 backdrop-blur-md border-t border-white/[0.06]">
+            <div className="relative z-10 px-4 pb-4 pt-2 bg-white/80 dark:bg-[#121215]/80 backdrop-blur-md border-t border-zinc-200 dark:border-white/[0.06]">
               <form
                 onSubmit={handleSend}
-                className="relative max-w-3xl mx-auto rounded-2xl bg-[#18181D] border border-white/[0.08] focus-within:border-white/20 transition"
+                className="relative max-w-3xl mx-auto rounded-2xl bg-zinc-100 dark:bg-[#18181D] border border-zinc-200 dark:border-white/[0.08] focus-within:border-zinc-400 dark:focus-within:border-white/20 transition"
               >
                 {showEmoji && (
                   <div className="absolute bottom-14 left-0 z-50">
@@ -805,12 +880,12 @@ function ChatDashboardContent() {
                       }
                     }}
                     placeholder="Write a message..."
-                    className="flex-1 resize-none bg-transparent py-1.5 text-sm text-white placeholder:text-[#8E8E93] focus:outline-none max-h-32"
+                    className="flex-1 resize-none bg-transparent py-1.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-[#8E8E93] focus:outline-none max-h-32"
                   />
                   <button
                     type="submit"
                     disabled={!text.trim()}
-                    className="p-2 rounded-xl bg-[#2A2E45] hover:bg-[#343957] disabled:opacity-40 text-white transition shrink-0"
+                    className="p-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] dark:bg-[#2A2E45] dark:hover:bg-[#343957] disabled:opacity-40 text-white transition shrink-0"
                     aria-label="Send"
                   >
                     <Send className="h-4 w-4" />
@@ -821,6 +896,24 @@ function ChatDashboardContent() {
           </>
         )}
       </main>
+
+      {/* Right Contact Info Drawer */}
+      {showContactInfo && activeConv?.otherUser && (
+        <ContactInfoDrawer
+          userId={activeConv.otherUser.id}
+          onClose={() => setShowContactInfo(false)}
+          onClearChat={() => setShowClearConfirm(true)}
+        />
+      )}
+
+      <ConfirmModal
+        open={showClearConfirm}
+        title="Clear all messages?"
+        description="This will permanently delete all messages in this conversation for both participants."
+        confirmLabel="Clear Chat"
+        onConfirm={handleClearChat}
+        onCancel={() => setShowClearConfirm(false)}
+      />
     </div>
   );
 }
