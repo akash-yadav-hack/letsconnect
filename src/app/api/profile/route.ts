@@ -4,7 +4,7 @@ import { z } from "zod";
 import { eq, and, ne } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { user } from "@/db/schema";
+import { deletedUsers, user } from "@/db/schema";
 
 const updateProfileSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters").max(60).optional(),
@@ -92,6 +92,26 @@ export async function DELETE() {
 
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const [existing] = await db
+      .select({
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        email: user.email,
+      })
+      .from(user)
+      .where(eq(user.id, session.user.id))
+      .limit(1);
+
+    if (existing) {
+      await db.insert(deletedUsers).values({
+        originalUserId: existing.id,
+        name: existing.name,
+        username: existing.username,
+        email: existing.email,
+      });
     }
 
     await db.delete(user).where(eq(user.id, session.user.id));

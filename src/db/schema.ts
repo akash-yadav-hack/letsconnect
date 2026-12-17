@@ -140,3 +140,13 @@ export const blockedUsers = pgTable(
     uniqueIndex("blocked_users_pair_idx").on(table.blockerId, table.blockedId),
   ]
 );
+
+// Deleted Users Archive
+export const deletedUsers = pgTable("deleted_users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  originalUserId: text("original_user_id").notNull(),
+  name: text("name").notNull(),
+  username: text("username").notNull(),
+  email: text("email").notNull(),
+  deletedAt: timestamp("deleted_at").notNull().defaultNow(),
+});
