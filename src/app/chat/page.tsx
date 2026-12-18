@@ -18,6 +18,8 @@ import {
   MessageSquare,
   X,
   Info,
+  Image as ImageIcon,
+  Loader2,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
 import { useSession } from "@/lib/auth-client";
@@ -26,6 +28,8 @@ import { SettingsDrawer } from "@/components/settings-drawer";
 import { ContactInfoDrawer } from "@/components/contact-info-drawer";
 import { ChatWallpaper } from "@/components/chat-wallpaper";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { ImagePreviewModal } from "@/components/image-preview-modal";
+import { BaatCheetLogo } from "@/components/BaatCheetLogo";
 import { useChatStore, ChatMessage, ChatUser } from "@/store/chat-store";
 
 function formatDateLabel(dateInput: string | Date) {
@@ -73,6 +77,10 @@ function ChatDashboardContent() {
   const [showSettings, setShowSettings] = useState(false);
   const [showContactInfo, setShowContactInfo] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [deleteConvId, setDeleteConvId] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -85,7 +93,7 @@ function ChatDashboardContent() {
     ? messages[activeConversationId] || []
     : [];
 
-  // `/` keyboard shortcut focuses search
+  // `/` focuses search; `Escape` closes active overlay/drawer/chat (WhatsApp-style)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (
@@ -95,11 +103,43 @@ function ChatDashboardContent() {
       ) {
         e.preventDefault();
         searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (lightboxImage) {
+          setLightboxImage(null);
+        } else if (pendingImageFile) {
+          setPendingImageFile(null);
+        } else if (showClearConfirm) {
+          setShowClearConfirm(false);
+        } else if (showEmoji) {
+          setShowEmoji(false);
+        } else if (replyingTo) {
+          setReplyingTo(null);
+        } else if (showContactInfo) {
+          setShowContactInfo(false);
+        } else if (showSettings) {
+          setShowSettings(false);
+        } else if (activeConversationId) {
+          setActiveConversationId(null);
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [
+    lightboxImage,
+    pendingImageFile,
+    showClearConfirm,
+    showEmoji,
+    replyingTo,
+    showContactInfo,
+    showSettings,
+    activeConversationId,
+    setReplyingTo,
+    setActiveConversationId,
+  ]);
 
   // Load initial conversations
   useEffect(() => {
@@ -143,8 +183,18 @@ function ChatDashboardContent() {
       }
     );
 
-    socket.on("message:receive", (msg: ChatMessage) => {
+    socket.on("message:receive", async (msg: ChatMessage) => {
       addMessage(msg, currentUserId);
+      const hasConv = useChatStore
+        .getState()
+        .conversations.some((c) => c.id === msg.conversationId);
+      if (!hasConv) {
+        const res = await fetch("/api/conversations", { credentials: "include" });
+        if (res.ok) {
+          const data = await res.json();
+          setConversations(data.conversations || []);
+        }
+      }
       if (msg.senderId !== currentUserId) {
         socket.emit("message:delivered", {
           messageId: msg.id,
@@ -358,8 +408,68 @@ function ChatDashboardContent() {
     }
   }
 
+  async function handleDeleteConversation() {
+    if (!deleteConvId) return;
+    const id = deleteConvId;
+    setDeleteConvId(null);
+
+    const res = await fetch(`/api/conversations/${id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    if (res.ok) {
+      setConversations(conversations.filter((c) => c.id !== id));
+      if (activeConversationId === id) {
+        setActiveConversationId(null);
+      }
+    }
+  }
+
   function handleEmojiClick(emojiData: EmojiClickData) {
     setText((prev) => prev + emojiData.emoji);
+  }
+
+  function handleSelectImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPendingImageFile(file);
+  }
+
+  async function handleConfirmSendImage(finalFile: File, caption: string) {
+    if (!activeConv || !socketRef.current) return;
+
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", finalFile);
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.url) {
+        socketRef.current.emit("message:send", {
+          conversationId: activeConv.id,
+          recipientId: activeConv.otherUser.id,
+          text: `[img]${data.url}[/img]`,
+          replyToId: replyingTo?.id,
+        });
+        if (caption) {
+          socketRef.current.emit("message:send", {
+            conversationId: activeConv.id,
+            recipientId: activeConv.otherUser.id,
+            text: caption,
+          });
+        }
+        setReplyingTo(null);
+        setPendingImageFile(null);
+      }
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   const filteredConversations = conversations.filter(
@@ -369,7 +479,7 @@ function ChatDashboardContent() {
   );
 
   return (
-    <div className="h-screen flex bg-[#F4F5F7] dark:bg-[#0B0B0E] text-zinc-900 dark:text-white overflow-hidden transition-colors duration-200">
+    <div className="h-dvh flex bg-[#F4F5F7] dark:bg-[#0B0B0E] text-zinc-900 dark:text-white overflow-hidden transition-colors duration-200">
       {/* Left Sidebar or Settings Drawer */}
       {showSettings ? (
         <SettingsDrawer onClose={() => setShowSettings(false)} />
@@ -381,13 +491,7 @@ function ChatDashboardContent() {
       >
         {/* Sidebar Top Bar */}
         <div className="h-14 px-4 border-b border-zinc-200 dark:border-white/[0.06] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <Image src="/logo.png" alt="BaatCheet" width={28} height={28} />
-            <span className="font-bold text-base tracking-tight">
-              <span className="text-zinc-900 dark:text-white">Baat</span>
-              <span className="text-[#FF5A5F]">Cheet</span>
-            </span>
-          </div>
+          <BaatCheetLogo size={32} />
           <span className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -429,9 +533,9 @@ function ChatDashboardContent() {
                 <button
                   key={u.id}
                   onClick={() => startConversationWith(u)}
-                  className="w-[calc(100%-16px)] mx-2 px-3 py-2.5 rounded-xl flex items-center gap-3 hover:bg-white/[0.04] text-left transition"
+                  className="w-[calc(100%-16px)] mx-2 px-3 py-2.5 rounded-xl flex items-center gap-3 hover:bg-slate-100 dark:hover:bg-white/[0.04] text-left transition"
                 >
-                  <div className="relative h-9 w-9 rounded-full bg-[#1C1C21] border border-white/[0.06] flex items-center justify-center text-sm font-semibold text-zinc-200 overflow-hidden shrink-0">
+                  <div className="relative h-9 w-9 rounded-full bg-slate-100 dark:bg-[#1C1C21] border border-slate-200 dark:border-white/[0.06] flex items-center justify-center text-sm font-semibold text-slate-700 dark:text-zinc-200 overflow-hidden shrink-0">
                     {u.avatarUrl ? (
                       <img
                         src={u.avatarUrl}
@@ -443,10 +547,10 @@ function ChatDashboardContent() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-white truncate">
+                    <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
                       {u.name}
                     </p>
-                    <p className="text-xs text-[#8E8E93] truncate">
+                    <p className="text-xs text-slate-500 dark:text-[#8E8E93] truncate">
                       @{u.username}
                     </p>
                   </div>
@@ -476,10 +580,18 @@ function ChatDashboardContent() {
               {filteredConversations.map((c) => {
                 const isActive = c.id === activeConversationId;
                 return (
-                  <button
+                  <div
                     key={c.id}
                     onClick={() => setActiveConversationId(c.id)}
-                    className={`relative w-[calc(100%-16px)] mx-2 px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition ${
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setActiveConversationId(c.id);
+                      }
+                    }}
+                    className={`group relative w-[calc(100%-16px)] mx-2 px-3 py-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition ${
                       isActive
                         ? "bg-slate-100 dark:bg-white/[0.06]"
                         : "hover:bg-slate-100/70 dark:hover:bg-white/[0.03]"
@@ -521,17 +633,32 @@ function ChatDashboardContent() {
                           {c.unreadCount > 0 && (
                             <span className="h-2 w-2 rounded-full bg-[#FF5A5F]" />
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteConvId(c.id);
+                            }}
+                            title="Delete Chat"
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-zinc-400 hover:text-red-500 transition"
+                            aria-label="Delete Chat"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
                       <p className="text-xs text-[#8E8E93] truncate mt-0.5">
                         {c.lastMessage
                           ? c.lastMessage.isDeleted
                             ? "This message was deleted"
+                            : c.lastMessage.text.startsWith("[img]") &&
+                              c.lastMessage.text.endsWith("[/img]")
+                            ? "📷 Photo"
                             : c.lastMessage.text
                           : "Start a conversation"}
                       </p>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -584,9 +711,7 @@ function ChatDashboardContent() {
         <ChatWallpaper />
         {!activeConv ? (
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="h-12 w-12 rounded-2xl bg-[#18181D] border border-white/[0.06] flex items-center justify-center text-[#8E8E93] mb-4">
-              <MessageSquare className="h-5 w-5" />
-            </div>
+            <BaatCheetLogo size={56} showWordmark={false} className="mb-4" />
             <h2 className="text-base font-semibold text-white">
               Select a conversation
             </h2>
@@ -768,7 +893,7 @@ function ChatDashboardContent() {
                         )}
 
                         <div
-                          className={`max-w-[65%] px-3.5 py-2 text-[14.5px] leading-relaxed relative z-10 ${radiusClass} ${
+                          className={`max-w-[85%] sm:max-w-[75%] md:max-w-[65%] px-3.5 py-2 text-[14.5px] leading-relaxed relative z-10 ${radiusClass} ${
                             isMine
                               ? "bg-[#4F46E5] text-white shadow-xs dark:bg-[#2F3452]/90 dark:backdrop-blur-md dark:border dark:border-indigo-300/20 dark:shadow-sm"
                               : "bg-white/95 backdrop-blur-sm text-slate-900 border border-slate-200/80 shadow-xs dark:bg-[#1C1C21]/90 dark:backdrop-blur-md dark:text-zinc-100 dark:border-white/[0.08] dark:shadow-sm"
@@ -782,23 +907,54 @@ function ChatDashboardContent() {
                             </div>
                           )}
 
-                          <p className={msg.isDeleted ? "italic text-white/50" : ""}>
-                            <span>{msg.text}</span>
-                            <span className="float-right ml-3 mt-1.5 inline-flex items-center gap-1 text-[10px] text-white/45 select-none">
-                              {new Date(msg.createdAt).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                              {isMine &&
-                                (msg.status === "seen" ? (
-                                  <CheckCheck className="h-3.5 w-3.5 text-sky-400" />
-                                ) : msg.status === "delivered" ? (
-                                  <CheckCheck className="h-3.5 w-3.5 text-white/45" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5 text-white/45" />
-                                ))}
-                            </span>
-                          </p>
+                          {!msg.isDeleted &&
+                          msg.text.startsWith("[img]") &&
+                          msg.text.endsWith("[/img]") ? (
+                            <div className="space-y-1">
+                              <img
+                                src={msg.text.slice(5, -6)}
+                                alt="Shared photo"
+                                onClick={() =>
+                                  setLightboxImage(msg.text.slice(5, -6))
+                                }
+                                className="max-h-64 rounded-xl object-cover cursor-pointer hover:opacity-95 transition"
+                              />
+                              <div className="flex justify-end">
+                                <span className="inline-flex items-center gap-1 text-[10px] text-white/45 select-none">
+                                  {new Date(msg.createdAt).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                  {isMine &&
+                                    (msg.status === "seen" ? (
+                                      <CheckCheck className="h-3.5 w-3.5 text-sky-400" />
+                                    ) : msg.status === "delivered" ? (
+                                      <CheckCheck className="h-3.5 w-3.5 text-white/45" />
+                                    ) : (
+                                      <Check className="h-3.5 w-3.5 text-white/45" />
+                                    ))}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className={msg.isDeleted ? "italic text-white/50" : ""}>
+                              <span>{msg.text}</span>
+                              <span className="float-right ml-3 mt-1.5 inline-flex items-center gap-1 text-[10px] text-white/45 select-none">
+                                {new Date(msg.createdAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                                {isMine &&
+                                  (msg.status === "seen" ? (
+                                    <CheckCheck className="h-3.5 w-3.5 text-sky-400" />
+                                  ) : msg.status === "delivered" ? (
+                                    <CheckCheck className="h-3.5 w-3.5 text-white/45" />
+                                  ) : (
+                                    <Check className="h-3.5 w-3.5 text-white/45" />
+                                  ))}
+                              </span>
+                            </p>
+                          )}
                         </div>
 
                         {!isMine && !msg.isDeleted && (
@@ -868,6 +1024,23 @@ function ChatDashboardContent() {
                   >
                     <Smile className="h-5 w-5" />
                   </button>
+                  <label
+                    className="cursor-pointer p-1.5 rounded-lg text-[#8E8E93] hover:text-white transition shrink-0"
+                    title="Send Photo"
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <ImageIcon className="h-5 w-5" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleSelectImage}
+                      disabled={uploadingImage}
+                      className="hidden"
+                    />
+                  </label>
                   <textarea
                     ref={textareaRef}
                     rows={1}
@@ -914,6 +1087,35 @@ function ChatDashboardContent() {
         onConfirm={handleClearChat}
         onCancel={() => setShowClearConfirm(false)}
       />
+
+      <ConfirmModal
+        open={Boolean(deleteConvId)}
+        title="Delete this chat?"
+        description="This will remove the conversation and all its messages from your chat list."
+        confirmLabel="Delete Chat"
+        onConfirm={handleDeleteConversation}
+        onCancel={() => setDeleteConvId(null)}
+      />
+
+      <ImagePreviewModal
+        file={pendingImageFile}
+        sending={uploadingImage}
+        onCancel={() => setPendingImageFile(null)}
+        onSend={handleConfirmSendImage}
+      />
+
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6"
+        >
+          <img
+            src={lightboxImage}
+            alt="Full size"
+            className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain"
+          />
+        </div>
+      )}
     </div>
   );
 }

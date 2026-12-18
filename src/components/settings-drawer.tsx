@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { useAuth } from "@/components/auth-context";
+import { BaatCheetLogo } from "@/components/BaatCheetLogo";
 
 type EditableField = "name" | "username" | "email" | "bio" | null;
 
@@ -171,6 +172,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white hover:opacity-80 transition"
         >
           <ArrowLeft className="h-4 w-4" />
+          <BaatCheetLogo size={24} showWordmark={false} />
           {showPasswordPanel ? "Back" : "Settings"}
         </button>
 

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/components/auth-context";
+import { SplashLoader } from "@/components/SplashLoader";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
   title: "BaatCheet - Chat, Connect, Share",
   description: "Real-time 1-to-1 messaging application",
   icons: {
-    icon: "/logo.png",
+    icon: "/images/baatcheet-logo.png",
   },
 };
 
@@ -38,7 +39,10 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <SplashLoader />
+            {children}
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

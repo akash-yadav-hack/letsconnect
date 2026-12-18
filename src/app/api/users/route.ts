@@ -13,7 +13,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const q = req.nextUrl.searchParams.get("q")?.trim() || "";
+    const q = (req.nextUrl.searchParams.get("q")?.trim() || "").replace(/^@+/, "");
+    if (q.length < 2) {
+      return NextResponse.json({ users: [] });
+    }
     const pattern = `%${q}%`;
 
     const users = await db

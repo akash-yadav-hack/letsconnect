@@ -71,7 +71,7 @@ export function ContactInfoDrawer({
 
   return (
     <>
-      <aside className="w-full md:w-[340px] shrink-0 h-full bg-white dark:bg-[#121215] border-l border-zinc-200 dark:border-white/[0.06] flex flex-col justify-between overflow-hidden text-zinc-900 dark:text-white">
+      <aside className="fixed inset-0 z-40 md:static md:z-auto w-full md:w-[340px] shrink-0 h-full bg-white dark:bg-[#121215] border-l border-zinc-200 dark:border-white/[0.06] flex flex-col justify-between overflow-hidden text-zinc-900 dark:text-white">
         {/* Header */}
         <div className="h-14 px-4 border-b border-zinc-200 dark:border-white/[0.06] flex items-center gap-3 shrink-0">
           <button
