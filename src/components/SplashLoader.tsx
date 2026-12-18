@@ -18,7 +18,7 @@ export function SplashLoader() {
 
     const fallback = setTimeout(() => {
       handleSplashDone();
-    }, 2400);
+    }, 3200);
 
     return () => clearTimeout(fallback);
   }, []);
@@ -43,14 +43,15 @@ export function SplashLoader() {
         fading ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
-      <div className="relative w-full max-w-[480px] overflow-hidden rounded-2xl">
+      <div className="relative w-full max-w-[460px] overflow-hidden rounded-2xl">
         <video
           src="/videos/baatcheet-intro.mp4"
           autoPlay
           muted
           playsInline
+          preload="auto"
           onLoadedMetadata={(e) => {
-            e.currentTarget.playbackRate = 1.6;
+            e.currentTarget.playbackRate = 1.75;
           }}
           onEnded={handleSplashDone}
           className="w-full h-auto object-contain"
